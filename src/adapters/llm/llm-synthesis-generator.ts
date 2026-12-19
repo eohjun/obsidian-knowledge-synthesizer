@@ -16,7 +16,7 @@ import { AIProviderType, AI_PROVIDERS, resolveModel } from '../../core/domain/co
 import {
   buildOpenAIBody, getOpenAIHeaders, parseOpenAIResponse,
   buildAnthropicBody, getAnthropicHeaders, parseAnthropicResponse,
-  buildGeminiBody, parseGeminiResponse, getGeminiGenerateUrl,
+  buildGeminiBody, parseGeminiResponse, getGeminiHeaders, getGeminiGenerateUrl,
   buildGrokBody, getGrokHeaders, parseGrokResponse,
 } from 'obsidian-llm-shared';
 
@@ -24,6 +24,7 @@ export interface LLMConfig {
   provider: AIProviderType;
   apiKey: string;
   model?: string;
+  reasoningEffort?: 'none';
 }
 
 export class LLMSynthesisGenerator implements ISynthesisGenerator {
@@ -143,7 +144,8 @@ export class LLMSynthesisGenerator implements ISynthesisGenerator {
 
   private async testGeminiApiKey(apiKey: string): Promise<boolean> {
     const response = await requestUrl({
-      url: `${AI_PROVIDERS.gemini.endpoint}/models?key=${apiKey}`,
+      url: `${AI_PROVIDERS.gemini.endpoint}/models`,
+      headers: getGeminiHeaders(apiKey),
       method: 'GET',
     });
     return Array.isArray(response.json?.models);
@@ -290,11 +292,11 @@ ${notesText}
   private async callGemini(prompt: string): Promise<string> {
     const messages = [{ role: 'user' as const, content: prompt }];
     const body = buildGeminiBody(messages, this.model, { maxTokens: 4000, temperature: 0.7 });
-    const url = getGeminiGenerateUrl(this.model, this.config.apiKey, AI_PROVIDERS.gemini.endpoint);
+    const url = getGeminiGenerateUrl(this.model);
     const response = await requestUrl({
       url,
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getGeminiHeaders(this.config.apiKey),
       body: JSON.stringify(body),
     });
     const result = parseGeminiResponse(response.json);
@@ -304,7 +306,9 @@ ${notesText}
 
   private async callGrok(prompt: string): Promise<string> {
     const messages = [{ role: 'user' as const, content: prompt }];
-    const body = buildGrokBody(messages, this.model, { maxTokens: 4000, temperature: 0.7 });
+    const body = buildGrokBody(messages, this.model, {
+      maxTokens: 4000, temperature: 0.7, reasoningEffort: this.config.reasoningEffort,
+    });
     const response = await requestUrl({
       url: `${AI_PROVIDERS.grok.endpoint}/chat/completions`,
       method: 'POST',

@@ -8,7 +8,7 @@ import { Plugin } from 'obsidian';
 // Domain
 import type { IEmbeddingProvider } from './core/domain/interfaces/embedding-provider.interface';
 import type { INoteRepository } from './core/domain/interfaces/note-repository.interface';
-import { AIProviderType } from './core/domain/constants';
+import { AIProviderType, migrateSavedModels } from './core/domain/constants';
 
 // Application
 import { EmbeddingService } from './core/application/services/embedding-service';
@@ -85,6 +85,27 @@ export default class KnowledgeSynthesizerPlugin extends Plugin {
 
   async loadSettings(): Promise<void> {
     const loaded = await this.loadData();
+    if (loaded) {
+      // Move the legacy single selection before merging defaults. Explicit per-provider settings win.
+      const legacyProvider = loaded.llmProvider === 'anthropic' ? 'claude'
+        : loaded.llmProvider === 'openai' ? 'openai' : undefined;
+      const provider = legacyProvider ?? loaded.ai?.provider ?? DEFAULT_SETTINGS.ai.provider;
+      let changed = false;
+      if (loaded.model && !loaded.ai?.models?.[provider]) {
+        loaded.ai ??= {};
+        loaded.ai.models ??= {};
+        loaded.ai.models[provider] = loaded.model;
+        delete loaded.model;
+        changed = true;
+      }
+      if (legacyProvider) {
+        loaded.ai ??= {};
+        loaded.ai.provider ??= legacyProvider;
+        delete loaded.llmProvider;
+        changed = true;
+      }
+      if (migrateSavedModels(loaded.ai) || changed) await this.saveData(loaded);
+    }
     this.settings = {
       ...DEFAULT_SETTINGS,
       ...loaded,
@@ -96,7 +117,7 @@ export default class KnowledgeSynthesizerPlugin extends Plugin {
       },
     };
     // Handle compatibility with previous settings
-    this.migrateSettings();
+    this.migrateLegacyKeys();
   }
 
   async saveSettings(): Promise<void> {
@@ -108,7 +129,7 @@ export default class KnowledgeSynthesizerPlugin extends Plugin {
   /**
    * Migrate from previous settings to new settings format
    */
-  private migrateSettings(): void {
+  private migrateLegacyKeys(): void {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const oldSettings = this.settings as any;
 
@@ -122,23 +143,6 @@ export default class KnowledgeSynthesizerPlugin extends Plugin {
     if (oldSettings.anthropicApiKey && !this.settings.ai.apiKeys.claude) {
       this.settings.ai.apiKeys.claude = oldSettings.anthropicApiKey;
       delete oldSettings.anthropicApiKey;
-    }
-
-    // llmProvider → ai.provider (openai/anthropic → openai/claude)
-    if (oldSettings.llmProvider) {
-      if (oldSettings.llmProvider === 'anthropic') {
-        this.settings.ai.provider = 'claude';
-      } else if (oldSettings.llmProvider === 'openai') {
-        this.settings.ai.provider = 'openai';
-      }
-      delete oldSettings.llmProvider;
-    }
-
-    // model → ai.models[provider]
-    if (oldSettings.model) {
-      const provider = this.settings.ai.provider;
-      this.settings.ai.models[provider] = oldSettings.model;
-      delete oldSettings.model;
     }
   }
 
@@ -229,6 +233,7 @@ export default class KnowledgeSynthesizerPlugin extends Plugin {
         provider: currentProvider,
         apiKey: llmApiKey,
         model: this.settings.ai.models[currentProvider],
+        reasoningEffort: this.settings.ai.grokReasoningEffort,
       };
       this.synthesisGenerator = new LLMSynthesisGenerator(llmConfig);
 

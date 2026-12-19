@@ -33,7 +33,7 @@ test('synthesis resolves IDs in one scan, preserving order, duplicates and first
   assert.equal(scans, 1);
 });
 
-test('Gemini URL uses a current provider model even for stale settings', async () => {
+test('Gemini migrates Flash and sends the key only in headers', async () => {
   let request;
   const { LLMSynthesisGenerator } = load('src/adapters/llm/llm-synthesis-generator.ts', {
     requestUrl: async req => {
@@ -42,9 +42,10 @@ test('Gemini URL uses a current provider model even for stale settings', async (
     },
   });
   const { AI_PROVIDERS } = load('src/core/domain/constants/model-configs.ts');
-  const gen = new LLMSynthesisGenerator({ provider: 'gemini', model: 'gpt-5.5', apiKey: 'fixture' });
+  const gen = new LLMSynthesisGenerator({ provider: 'gemini', model: 'gemini-2.5-flash', apiKey: 'fixture' });
   assert.equal(await gen.suggestTitle([]), 'ok');
-  assert.equal(request.url, AI_PROVIDERS.gemini.endpoint + '/models/' + AI_PROVIDERS.gemini.defaultModel + ':generateContent?key=fixture');
+  assert.equal(request.url, AI_PROVIDERS.gemini.endpoint + '/models/' + AI_PROVIDERS.gemini.defaultModel + ':generateContent');
+  assert.equal(request.headers['x-goog-api-key'], 'fixture');
   assert.ok(JSON.parse(request.body).contents.length);
 });
 
@@ -55,8 +56,11 @@ test('legacy models migrate without leaking into defaults or keeping a revoked s
   });
   const plugin = new Plugin();
   plugin.loadData = async () => ({ llmProvider: 'anthropic', model: 'claude-sonnet-4-6', ai: { apiKeys: {} } });
+  let saved;
+  plugin.saveData = async data => { saved = structuredClone(data); };
   await plugin.loadSettings();
-  assert.equal(plugin.settings.ai.models.claude, 'claude-sonnet-4-6');
+  assert.equal(saved.ai.models.claude, 'claude-sonnet-5-5');
+  assert.equal(plugin.settings.ai.models.claude, 'claude-sonnet-5-5');
   plugin.synthesizeNotesUseCase = {};
   await plugin.initializeServices();
   assert.equal(plugin.synthesizeNotesUseCase, null);
@@ -64,4 +68,26 @@ test('legacy models migrate without leaking into defaults or keeping a revoked s
   await plugin.loadSettings();
   assert.equal(plugin.settings.ai.provider, 'openai');
   assert.equal(plugin.settings.ai.models.claude, load('src/core/domain/constants/model-configs.ts').AI_PROVIDERS.claude.defaultModel);
+});
+
+test('Grok retains non-reasoning through restart and rejects a truncated title', async () => {
+  const { migrateSavedModels } = load('src/core/domain/constants/model-configs.ts');
+  const ai = { models: { grok: 'grok-4-1-fast-non-reasoning', openai: 'custom' } };
+  assert.equal(migrateSavedModels(ai), true);
+  const saved = JSON.parse(JSON.stringify(ai));
+  assert.equal(migrateSavedModels(saved), false);
+  assert.equal(saved.models.openai, 'custom');
+  let request;
+  const { LLMSynthesisGenerator } = load('src/adapters/llm/llm-synthesis-generator.ts', {
+    requestUrl: async req => {
+      request = req;
+      return { json: { choices: [{ finish_reason: 'length', message: { content: 'partial' } }] } };
+    },
+  });
+  const gen = new LLMSynthesisGenerator({
+    provider: 'grok', apiKey: 'fixture', model: saved.models.grok, reasoningEffort: saved.grokReasoningEffort,
+  });
+  await assert.rejects(gen.suggestTitle([]), /Incomplete/);
+  assert.equal(JSON.parse(request.body).reasoning_effort, 'none');
+  assert.equal(JSON.parse(request.body).model, 'grok-4.3');
 });

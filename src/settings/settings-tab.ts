@@ -240,7 +240,9 @@ export class KnowledgeSynthesizerSettingTab extends PluginSettingTab {
         );
         dropdown.onChange(async (value) => {
           this.plugin.settings.ai.models[currentProvider] = value;
+          if (currentProvider === 'grok') delete this.plugin.settings.ai.grokReasoningEffort;
           await this.plugin.saveSettings();
+          this.display();
         });
       });
 
@@ -284,9 +286,17 @@ export class KnowledgeSynthesizerSettingTab extends PluginSettingTab {
 
   private populateModelDropdown(dropdown: DropdownComponent, provider: AIProviderType): void {
     const models = getModelsByProvider(provider);
-    models.forEach((model) => {
-      dropdown.addOption(model.id, model.displayName);
-    });
+    const { models: saved, grokReasoningEffort } = this.plugin.settings.ai;
+    const selected = resolveModel(provider, saved[provider]);
+    for (const model of models) {
+      const mode = provider === 'grok' && selected === model.id && grokReasoningEffort === 'none'
+        ? ' (reasoning off)' : '';
+      const rates = `$${model.inputCostPer1M}/$${model.outputCostPer1M} per 1M input/output tokens`;
+      dropdown.addOption(model.id, `${model.displayName}${mode} — ${rates}`);
+    }
+    if (!models.some(model => model.id === selected)) {
+      dropdown.addOption(selected, `${selected} (custom, price unknown)`);
+    }
   }
 
   private getApiKeyDescription(provider: AIProviderType): string {

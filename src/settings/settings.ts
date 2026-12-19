@@ -11,6 +11,7 @@ export interface AISettings {
   /** API keys by provider */
   apiKeys: Partial<Record<AIProviderType, string>>;
   /** Selected model by provider */
+  grokReasoningEffort?: 'none';
   models: Record<AIProviderType, string>;
 }
 
