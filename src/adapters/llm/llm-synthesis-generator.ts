@@ -12,12 +12,12 @@ import type {
 } from '../../core/domain/interfaces/synthesis-generator.interface';
 import type { SynthesisRequest, SynthesisType } from '../../core/domain/entities/synthesis-request';
 import { createSynthesisResult, SynthesisResult } from '../../core/domain/entities/synthesis-result';
-import { AIProviderType, AI_PROVIDERS } from '../../core/domain/constants';
+import { AIProviderType, AI_PROVIDERS, resolveModel } from '../../core/domain/constants';
 import {
-  buildOpenAIBody, parseOpenAIResponse,
-  buildAnthropicBody, parseAnthropicResponse,
+  buildOpenAIBody, getOpenAIHeaders, parseOpenAIResponse,
+  buildAnthropicBody, getAnthropicHeaders, parseAnthropicResponse,
   buildGeminiBody, parseGeminiResponse, getGeminiGenerateUrl,
-  buildGrokBody, parseGrokResponse,
+  buildGrokBody, getGrokHeaders, parseGrokResponse,
 } from 'obsidian-llm-shared';
 
 export interface LLMConfig {
@@ -30,7 +30,7 @@ export class LLMSynthesisGenerator implements ISynthesisGenerator {
   private readonly model: string;
 
   constructor(private readonly config: LLMConfig) {
-    this.model = config.model || AI_PROVIDERS[config.provider].defaultModel;
+    this.model = resolveModel(config.provider, config.model);
   }
 
   /**
@@ -127,10 +127,7 @@ export class LLMSynthesisGenerator implements ISynthesisGenerator {
     const response = await requestUrl({
       url: `${AI_PROVIDERS.claude.endpoint}/models`,
       method: 'GET',
-      headers: {
-        'x-api-key': apiKey,
-        'anthropic-version': '2023-06-01',
-      },
+      headers: getAnthropicHeaders(apiKey),
     });
     return Array.isArray(response.json?.data);
   }
@@ -139,7 +136,7 @@ export class LLMSynthesisGenerator implements ISynthesisGenerator {
     const response = await requestUrl({
       url: `${AI_PROVIDERS.openai.endpoint}/models`,
       method: 'GET',
-      headers: { Authorization: `Bearer ${apiKey}` },
+      headers: getOpenAIHeaders(apiKey),
     });
     return Array.isArray(response.json?.data);
   }
@@ -156,7 +153,7 @@ export class LLMSynthesisGenerator implements ISynthesisGenerator {
     const response = await requestUrl({
       url: `${AI_PROVIDERS.grok.endpoint}/models`,
       method: 'GET',
-      headers: { Authorization: `Bearer ${apiKey}` },
+      headers: getGrokHeaders(apiKey),
     });
     return Array.isArray(response.json?.data);
   }
@@ -268,11 +265,7 @@ ${notesText}
     const response = await requestUrl({
       url: `${AI_PROVIDERS.claude.endpoint}/messages`,
       method: 'POST',
-      headers: {
-        'x-api-key': this.config.apiKey,
-        'anthropic-version': '2023-06-01',
-        'Content-Type': 'application/json',
-      },
+      headers: getAnthropicHeaders(this.config.apiKey),
       body: JSON.stringify(body),
     });
     const result = parseAnthropicResponse(response.json);
@@ -286,10 +279,7 @@ ${notesText}
     const response = await requestUrl({
       url: `${AI_PROVIDERS.openai.endpoint}/chat/completions`,
       method: 'POST',
-      headers: {
-        Authorization: `Bearer ${this.config.apiKey}`,
-        'Content-Type': 'application/json',
-      },
+      headers: getOpenAIHeaders(this.config.apiKey),
       body: JSON.stringify(body),
     });
     const result = parseOpenAIResponse(response.json);
@@ -318,10 +308,7 @@ ${notesText}
     const response = await requestUrl({
       url: `${AI_PROVIDERS.grok.endpoint}/chat/completions`,
       method: 'POST',
-      headers: {
-        Authorization: `Bearer ${this.config.apiKey}`,
-        'Content-Type': 'application/json',
-      },
+      headers: getGrokHeaders(this.config.apiKey),
       body: JSON.stringify(body),
     });
     const result = parseGrokResponse(response.json);

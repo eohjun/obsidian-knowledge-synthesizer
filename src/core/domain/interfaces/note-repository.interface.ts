@@ -8,10 +8,11 @@ import type { NoteContent } from './synthesis-generator.interface';
 export interface INoteRepository {
   /**
    * 특정 노트 조회
-   * @param noteId 노트 ID (basename)
+   * @param noteId 노트 ID (hash)
    * @returns 노트 내용 또는 null
    */
   getNote(noteId: string): Promise<NoteContent | null>;
+  getNotesByIds(noteIds: string[]): Promise<NoteContent[]>;
 
   /**
    * 노트 경로로 조회

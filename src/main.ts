@@ -8,7 +8,7 @@ import { Plugin } from 'obsidian';
 // Domain
 import type { IEmbeddingProvider } from './core/domain/interfaces/embedding-provider.interface';
 import type { INoteRepository } from './core/domain/interfaces/note-repository.interface';
-import { AIProviderType, AI_PROVIDERS } from './core/domain/constants';
+import { AIProviderType } from './core/domain/constants';
 
 // Application
 import { EmbeddingService } from './core/application/services/embedding-service';
@@ -31,7 +31,7 @@ import { KnowledgeSynthesizerSettingTab } from './settings/settings-tab';
 import { SynthesisView, SYNTHESIS_VIEW_TYPE } from './views/synthesis-view';
 
 export default class KnowledgeSynthesizerPlugin extends Plugin {
-  settings!: KnowledgeSynthesizerSettings;
+  declare settings: KnowledgeSynthesizerSettings;
 
   // Services
   private embeddingProvider: IEmbeddingProvider | null = null;
@@ -84,7 +84,17 @@ export default class KnowledgeSynthesizerPlugin extends Plugin {
   }
 
   async loadSettings(): Promise<void> {
-    this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData());
+    const loaded = await this.loadData();
+    this.settings = {
+      ...DEFAULT_SETTINGS,
+      ...loaded,
+      ai: {
+        ...DEFAULT_SETTINGS.ai,
+        ...loaded?.ai,
+        apiKeys: { ...loaded?.ai?.apiKeys },
+        models: { ...DEFAULT_SETTINGS.ai.models, ...loaded?.ai?.models },
+      },
+    };
     // Handle compatibility with previous settings
     this.migrateSettings();
   }
@@ -145,11 +155,10 @@ export default class KnowledgeSynthesizerPlugin extends Plugin {
    * Test API key validity
    */
   async testApiKey(provider: AIProviderType, apiKey: string): Promise<boolean> {
-    const model = this.settings.ai.models[provider] ?? AI_PROVIDERS[provider].defaultModel;
     const testGenerator = new LLMSynthesisGenerator({
       provider,
       apiKey,
-      model,
+      model: this.settings.ai.models[provider],
     });
     return testGenerator.testApiKey(apiKey);
   }
@@ -161,7 +170,14 @@ export default class KnowledgeSynthesizerPlugin extends Plugin {
     const currentProvider = this.settings.ai.provider;
     const llmApiKey = this.settings.ai.apiKeys[currentProvider];
 
-    // Don't initialize synthesis service if LLM API key is missing
+    // Never keep a previous provider or key active during reconfiguration.
+    this.synthesizeNotesUseCase = null;
+    this.suggestSynthesisUseCase = null;
+    this.clusterNotesUseCase = null;
+    this.synthesisGenerator = null;
+    this.embeddingService = null;
+    this.embeddingProvider = null;
+    this.vectorStore = null;
     if (!llmApiKey) {
       console.log('Knowledge Synthesizer: LLM API key not configured');
       return;
@@ -188,11 +204,13 @@ export default class KnowledgeSynthesizerPlugin extends Plugin {
       }
 
       // Vector Store (read from Vault Embeddings)
-      this.vectorStore = new VaultEmbeddingsVectorStore(this.app, {
+      const store = new VaultEmbeddingsVectorStore(this.app, {
         storagePath: '09_Embedded',
         embeddingsFolder: 'embeddings',
       });
-      await this.vectorStore.initialize();
+      this.vectorStore = store;
+      await store.initialize();
+      if (this.vectorStore !== store) return;
 
       // Embedding Service (query embedding + search)
       if (this.embeddingProvider && this.vectorStore.isAvailable()) {

@@ -3,7 +3,7 @@
  * 노트 합성 유스케이스 - 여러 노트를 하나의 종합 노트로 합성
  */
 
-import type { ISynthesisGenerator, NoteContent } from '../../domain/interfaces/synthesis-generator.interface';
+import type { ISynthesisGenerator } from '../../domain/interfaces/synthesis-generator.interface';
 import type { INoteRepository } from '../../domain/interfaces/note-repository.interface';
 import type { NoteCluster } from '../../domain/entities/note-cluster';
 import {
@@ -56,7 +56,7 @@ export class SynthesizeNotesUseCase {
     }
 
     // 노트 내용 조회
-    const noteContents = await this.fetchNoteContents(noteIds);
+    const noteContents = await this.noteRepository.getNotesByIds(noteIds);
 
     if (noteContents.length === 0) {
       throw new Error('Could not fetch any note contents');
@@ -85,22 +85,6 @@ export class SynthesizeNotesUseCase {
     await this.noteRepository.createNote(filePath, content);
 
     return filePath;
-  }
-
-  /**
-   * 노트 내용 조회
-   */
-  private async fetchNoteContents(noteIds: string[]): Promise<NoteContent[]> {
-    const contents: NoteContent[] = [];
-
-    for (const noteId of noteIds) {
-      const note = await this.noteRepository.getNote(noteId);
-      if (note) {
-        contents.push(note);
-      }
-    }
-
-    return contents;
   }
 
   /**

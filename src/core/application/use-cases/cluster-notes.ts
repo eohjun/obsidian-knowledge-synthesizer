@@ -186,14 +186,7 @@ export class ClusterNotesUseCase {
    * 수동 선택 클러스터 생성
    */
   async createManualCluster(noteIds: string[], name: string): Promise<NoteCluster> {
-    const notes: NoteContent[] = [];
-
-    for (const noteId of noteIds) {
-      const note = await this.noteRepository.getNote(noteId);
-      if (note) {
-        notes.push(note);
-      }
-    }
+    const notes = await this.noteRepository.getNotesByIds(noteIds);
 
     if (notes.length === 0) {
       return createNoteCluster(name, [], 'manual', 0);

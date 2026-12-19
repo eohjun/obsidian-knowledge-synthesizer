@@ -25,6 +25,27 @@ export class ObsidianNoteRepository implements INoteRepository {
     return this.fileToNoteContent(file);
   }
 
+  async getNotesByIds(noteIds: string[]): Promise<NoteContent[]> {
+    if (!noteIds.length) return [];
+    const pending = new Set(noteIds);
+    const matches = new Map<string, TFile>();
+    for (const file of this.app.vault.getMarkdownFiles()) {
+      const id = generateNoteId(file.path);
+      // Keep the first path for a hash collision, as getNote does.
+      if (pending.delete(id)) matches.set(id, file);
+      if (!pending.size) break;
+    }
+
+    const notes: NoteContent[] = [];
+    for (const id of noteIds) {
+      const file = matches.get(id);
+      if (!file || generateNoteId(file.path) !== id) continue;
+      const note = await this.fileToNoteContent(file);
+      if (note?.noteId === id) notes.push(note);
+    }
+    return notes;
+  }
+
   /**
    * 노트 경로로 조회 (cross-platform safe)
    */

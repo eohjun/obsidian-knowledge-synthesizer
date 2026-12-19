@@ -1,3 +1,5 @@
+import { AI_PROVIDERS, getModelConfig, isDeprecatedModel, type AIProviderType } from 'obsidian-llm-shared';
+
 /**
  * Model Configurations — thin re-export from obsidian-llm-shared
  *
@@ -19,3 +21,10 @@ export {
   getThinkingConfig,
   calculateCost,
 } from 'obsidian-llm-shared';
+
+// Resolve at use time so a fallback never overwrites the saved preference.
+export function resolveModel(provider: AIProviderType, saved?: string): string {
+  return saved && !isDeprecatedModel(saved) && getModelConfig(saved)?.provider === provider
+    ? saved
+    : AI_PROVIDERS[provider].defaultModel;
+}
