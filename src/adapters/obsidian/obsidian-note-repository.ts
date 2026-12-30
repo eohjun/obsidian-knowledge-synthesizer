@@ -119,34 +119,33 @@ export class ObsidianNoteRepository implements INoteRepository {
   /**
    * 노트 생성 (cross-platform safe)
    */
-  async createNote(path: string, content: string): Promise<void> {
+  async createNote(path: string, content: string): Promise<string> {
     const normalizedPath = normalizePath(path);
+    const { vault } = this.app;
     // 부모 폴더가 없으면 생성
     const folderPath = normalizedPath.substring(0, normalizedPath.lastIndexOf('/'));
     if (folderPath) {
-      const folder = this.app.vault.getAbstractFileByPath(folderPath);
+      const folder = vault.getAbstractFileByPath(folderPath);
       if (!folder) {
         try {
-          await this.app.vault.createFolder(folderPath);
+          await vault.createFolder(folderPath);
         } catch (e) {
-          // Folder might already exist from sync - ignore
-          const msg = e instanceof Error ? e.message : String(e);
-          if (!msg.toLowerCase().includes('already exists')) {
-            throw e;
-          }
+          if ((await vault.adapter.stat(folderPath))?.type !== 'folder') throw e;
         }
       }
     }
 
-    try {
-      await this.app.vault.create(normalizedPath, content);
-    } catch (e) {
-      // File might already exist from sync - use adapter.write
-      const msg = e instanceof Error ? e.message : String(e);
-      if (msg.toLowerCase().includes('already exists')) {
-        await this.app.vault.adapter.write(normalizedPath, content);
-      } else {
-        throw e;
+    const stem = normalizedPath.replace(/\.md$/i, '');
+    const occupied = (candidate: string) =>
+      !!vault.getAbstractFileByPath(candidate) || vault.adapter.exists(candidate);
+    for (let index = 0; ; index++) {
+      const candidate = index === 0 ? normalizedPath : `${stem} (${index}).md`;
+      if (await occupied(candidate)) continue;
+      try {
+        return (await vault.create(candidate, content)).path;
+      } catch (e) {
+        // Sync may have claimed the name since the check. Never overwrite it.
+        if (!/already exists|EEXIST/i.test(String(e)) || !(await occupied(candidate))) throw e;
       }
     }
   }

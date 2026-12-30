@@ -46,7 +46,7 @@ export interface INoteRepository {
    * @param path 생성할 경로
    * @param content 마크다운 내용
    */
-  createNote(path: string, content: string): Promise<void>;
+  createNote(path: string, content: string): Promise<string>;
 
   /**
    * 노트 수정

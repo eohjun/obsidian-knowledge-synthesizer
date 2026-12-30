@@ -82,9 +82,7 @@ export class SynthesizeNotesUseCase {
     const content = `${frontmatter}\n${result.content}`;
 
     // 파일 저장
-    await this.noteRepository.createNote(filePath, content);
-
-    return filePath;
+    return this.noteRepository.createNote(filePath, content);
   }
 
   /**

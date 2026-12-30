@@ -91,3 +91,51 @@ test('Grok retains non-reasoning through restart and rejects a truncated title',
   assert.equal(JSON.parse(request.body).reasoning_effort, 'none');
   assert.equal(JSON.parse(request.body).model, 'grok-4.3');
 });
+
+test('synthesis preserves occupied paths and opens and reports the new file', async () => {
+  const notices = [];
+  const host = {
+    normalizePath: path => path, ItemView: class {},
+    Notice: class { constructor(text) { notices.push(text); } },
+  };
+  const { SynthesisView } = load('src/views/synthesis-view.ts', host);
+  const { SynthesizeNotesUseCase } = load('src/core/application/use-cases/synthesize-notes.ts');
+  const { ObsidianNoteRepository } = load('src/adapters/obsidian/obsidian-note-repository.ts', host);
+  const files = new Map([['Out/Example.md', 'original'], ['Out/Example (1).md', 'unindexed']]);
+  const opened = [];
+  const app = {
+    vault: {
+      getAbstractFileByPath: path => path === 'Out' || path === 'Out/Example.md',
+      getFileByPath: path => files.has(path) && { path },
+      adapter: {
+        exists: async path => files.has(path),
+        write: async (path, text) => files.set(path, text),
+      },
+      create: async (path, text) => {
+        if (path === 'Out/Example (2).md') files.set(path, 'synced during creation');
+        if (files.has(path)) throw new Error('File already exists');
+        files.set(path, text);
+        return { path };
+      },
+    },
+    workspace: { getLeaf: () => ({ openFile: file => opened.push(file.path) }) },
+  };
+  const useCase = new SynthesizeNotesUseCase(null, new ObsidianNoteRepository(app));
+  const result = {
+    title: 'Example?', content: 'fresh', createdAt: new Date(), synthesisType: 'summary',
+    sourceNoteLinks: [], suggestedTags: [],
+  };
+  useCase.execute = async () => ({ result });
+  const view = new SynthesisView({}, { synthesizeNotesUseCase: useCase, settings: { outputFolder: 'Out' } });
+  view.app = app;
+  await view.synthesize({}, 'summary');
+  assert.equal(files.get('Out/Example.md'), 'original');
+  assert.equal(files.get('Out/Example (1).md'), 'unindexed');
+  assert.equal(files.get('Out/Example (2).md'), 'synced during creation');
+  assert.match(files.get('Out/Example (3).md'), /fresh$/);
+  assert.deepEqual(opened, ['Out/Example (3).md']);
+  assert.ok(notices.at(-1).includes(opened[0]));
+  assert.equal(await useCase.saveResult({ ...result, title: 'Free' }, 'Out'), 'Out/Free.md');
+  app.vault.create = async () => { throw new Error('Permission denied'); };
+  await assert.rejects(useCase.saveResult(result, 'Out'), /Permission denied/);
+});

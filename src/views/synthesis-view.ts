@@ -242,7 +242,7 @@ export class SynthesisView extends ItemView {
         this.plugin.settings.outputFolder
       );
 
-      new Notice(`Synthesis complete: ${result.title}`);
+      new Notice(`종합 노트를 저장했습니다.\n${filePath}`);
 
       // Open the generated file
       const file = this.app.vault.getFileByPath(filePath);

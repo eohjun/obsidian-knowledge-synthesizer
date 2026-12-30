@@ -3,7 +3,7 @@
  * Synthesizes related notes with AI to generate higher-level insight notes
  */
 
-import { Plugin } from 'obsidian';
+import { Notice, Plugin } from 'obsidian';
 
 // Domain
 import type { IEmbeddingProvider } from './core/domain/interfaces/embedding-provider.interface';
@@ -326,7 +326,8 @@ export default class KnowledgeSynthesizerPlugin extends Plugin {
         options: this.settings.defaultSynthesisOptions,
       });
 
-      await this.synthesizeNotesUseCase.saveResult(result, this.settings.outputFolder);
+      const filePath = await this.synthesizeNotesUseCase.saveResult(result, this.settings.outputFolder);
+      new Notice(`종합 노트를 저장했습니다.\n${filePath}`);
     } catch (error) {
       console.error('Failed to synthesize:', error);
     }
